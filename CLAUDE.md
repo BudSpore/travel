@@ -48,3 +48,5 @@
 9. **调试** → 使用 Playwright MCP 浏览器截图/日志
 10. **代码审查** → 使用 `/review` workflow（Windsurf）
 11. **Git操作** → 终端命令
+
+<!-- GitHub test: push verified 2026-04-20 -->
