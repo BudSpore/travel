@@ -1,0 +1,23 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(npx skills *)",
+      "Bash(git clone *)",
+      "WebSearch",
+      "Bash(cp -r /tmp/anthropics-skills/skills/frontend-design /Users/guoziyi/Desktop/AIxm/.claude/skills/)",
+      "Bash(cp -r /tmp/anthropics-skills/skills/pdf /Users/guoziyi/Desktop/AIxm/.claude/skills/)",
+      "Bash(cp -r /tmp/anthropics-skills/skills/webapp-testing /Users/guoziyi/Desktop/AIxm/.claude/skills/)",
+      "Bash(cp -r /tmp/anthropics-skills/skills/mcp-builder /Users/guoziyi/Desktop/AIxm/.claude/skills/)",
+      "Bash(cp -r /tmp/anthropics-skills/skills/web-artifacts-builder /Users/guoziyi/Desktop/AIxm/.claude/skills/)",
+      "Read(//private/tmp/ui-ux-pro-max/**)",
+      "Read(//private/tmp/vercel-agent-skills/**)",
+      "Bash(cp -r /tmp/vercel-agent-skills/skills/react-best-practices /Users/guoziyi/Desktop/AIxm/.claude/skills/)",
+      "Bash(cp -r /tmp/vercel-agent-skills/skills/web-design-guidelines /Users/guoziyi/Desktop/AIxm/.claude/skills/)",
+      "Bash(cp -r /tmp/vercel-agent-skills/skills/react-view-transitions /Users/guoziyi/Desktop/AIxm/.claude/skills/)",
+      "Bash(cp -r /tmp/ui-ux-pro-max/src/ui-ux-pro-max /Users/guoziyi/Desktop/AIxm/.claude/skills/)",
+      "Bash(claude --version)",
+      "Bash(claude mcp *)",
+      "Bash(npx -y @anthropic-ai/mcp-server-fetch -- --help)"
+    ]
+  }
+}

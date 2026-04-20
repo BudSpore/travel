@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/vite.svg" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>AI 旅行规划助手 - 马蜂窝</title>
+    <meta
+      name="description"
+      content="基于AI的智能旅行规划助手，帮你轻松规划完美行程"
+    />
+    <!-- 高德地图 JS API 2.0 -->
+    <script type="text/javascript">
+      window._AMapSecurityConfig = {
+        securityJsCode: '95498b54fb1b3ffb7ada00bdffce13c7'
+      }
+    </script>
+    <script
+      type="text/javascript"
+      src="https://webapi.amap.com/maps?v=2.0&key=1d777368095b68c1718106bc1e80aa23&plugin=AMap.Driving,AMap.Walking,AMap.PlaceSearch,AMap.Geocoder"
+    ></script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

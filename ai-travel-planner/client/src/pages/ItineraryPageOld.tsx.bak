@@ -1,0 +1,774 @@
+import { useState, useEffect, useCallback, useMemo } from 'react'
+import {
+  Calendar,
+  MapPin,
+  Clock,
+  DollarSign,
+  Star,
+  ChevronLeft,
+  ChevronRight,
+  Plus,
+  Trash2,
+  RefreshCw,
+  Navigation,
+  Train,
+  Plane,
+  Car,
+  Wallet,
+  AlertTriangle
+} from 'lucide-react'
+import { generateItinerary, regenerateItinerary } from '../services/api'
+import { useItineraryStore } from '../stores/itineraryStore'
+import { ItineraryItem } from '../types'
+import MapView from '../components/MapView'
+import AddActivityPanel from '../components/AddActivityPanel'
+
+interface FormData {
+  destination: string
+  days: number
+  budget: string
+  preferences: string[]
+}
+
+const ItineraryPage = () => {
+  // 使用 store 中的状态
+  const {
+    currentItinerary,
+    setItinerary,
+    addItemToDay,
+    removeItemFromDay,
+    hasManualChanges,
+    setManualChanges,
+    // 表单状态
+    destinations,
+    setDestinations,
+    days: storeDays,
+    setDays: setStoreDays,
+    budget: storeBudget,
+    setBudget: setStoreBudget,
+    selectedPreferences,
+    setSelectedPreferences
+  } = useItineraryStore()
+
+  const [loading, setLoading] = useState(false)
+  const [regenerating, setRegenerating] = useState(false)
+  const [selectedDay, setSelectedDay] = useState(1)
+  const [streamingContent, setStreamingContent] = useState('')
+  const [addPanelDay, setAddPanelDay] = useState<number | null>(null)
+  const [hoveredItem, setHoveredItem] = useState<ItineraryItem | null>(null)
+
+  // 从 store 恢复表单状态
+  const [formData, setFormData] = useState<FormData>({
+    destination: destinations.join('\n'),
+    days: storeDays,
+    budget: storeBudget,
+    preferences: selectedPreferences
+  })
+
+  // 同步表单状态到 store
+  useEffect(() => {
+    setDestinations(
+      formData.destination.split(/[、,，\n]/).filter((d) => d.trim())
+    )
+    setStoreDays(formData.days)
+    setStoreBudget(formData.budget)
+    setSelectedPreferences(formData.preferences)
+  }, [
+    formData,
+    setDestinations,
+    setStoreDays,
+    setStoreBudget,
+    setSelectedPreferences
+  ])
+
+  const preferenceOptions = [
+    { id: 'culture', label: '文化历史', icon: '🏛️' },
+    { id: 'nature', label: '自然风光', icon: '🌿' },
+    { id: 'food', label: '美食探索', icon: '🍜' },
+    { id: 'shopping', label: '购物休闲', icon: '🛍️' },
+    { id: 'adventure', label: '户外冒险', icon: '🏔️' },
+    { id: 'relax', label: '休闲放松', icon: '🧘' }
+  ]
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!formData.destination.trim()) return
+
+    setLoading(true)
+    setStreamingContent('')
+    setManualChanges(false)
+
+    try {
+      const result = await generateItinerary({
+        destination: formData.destination,
+        days: formData.days,
+        budget: formData.budget,
+        preferences: formData.preferences
+      })
+
+      if (result.itinerary) {
+        setItinerary(result.itinerary)
+        setSelectedDay(1)
+      }
+    } catch (error) {
+      console.error('Failed to generate itinerary:', error)
+    } finally {
+      setLoading(false)
+      setStreamingContent('')
+    }
+  }
+
+  const togglePreference = (prefId: string) => {
+    setFormData((prev) => ({
+      ...prev,
+      preferences: prev.preferences.includes(prefId)
+        ? prev.preferences.filter((p) => p !== prefId)
+        : [...prev.preferences, prefId]
+    }))
+  }
+
+  const formatCost = (cost: string | number | undefined) => {
+    if (!cost) return '免费'
+    if (typeof cost === 'number') return `¥${cost}`
+    return cost
+  }
+
+  // 获取活动图标
+  const getActivityIcon = (activity: string, description?: string) => {
+    const text = `${activity} ${description || ''}`.toLowerCase()
+    if (
+      text.includes('高铁') ||
+      text.includes('火车') ||
+      text.includes('动车')
+    ) {
+      return <Train className="w-4 h-4 text-blue-500" />
+    }
+    if (text.includes('飞机') || text.includes('航班')) {
+      return <Plane className="w-4 h-4 text-purple-500" />
+    }
+    if (
+      text.includes('驾车') ||
+      text.includes('自驾') ||
+      text.includes('打车')
+    ) {
+      return <Car className="w-4 h-4 text-green-500" />
+    }
+    if (text.includes('前往') || text.includes('出发')) {
+      return <Navigation className="w-4 h-4 text-orange-500" />
+    }
+    return <Clock className="w-4 h-4 text-blue-500" />
+  }
+
+  // 跨城市活动警告标记（由服务器在响应中标记）
+  const isCrossCityActivity = (item: ItineraryItem) => {
+    return item.isManuallyAdded && (item as any).crossCityWarning === true
+  }
+
+  const [errorMessage, setErrorMessage] = useState<string | null>(null)
+
+  const handleRegenerate = async () => {
+    if (!currentItinerary) return
+
+    setRegenerating(true)
+    setErrorMessage(null)
+
+    const isLongItinerary = (currentItinerary.days || 0) >= 6
+
+    try {
+      const result = await regenerateItinerary(currentItinerary)
+      if (result.itinerary) {
+        setItinerary(result.itinerary)
+        setManualChanges(false)
+      } else if (result.raw) {
+        // AI 返回了内容但解析失败
+        setErrorMessage(
+          '行程重新规划失败：AI 返回格式不正确。请重试或刷新页面。'
+        )
+      }
+    } catch (error: any) {
+      console.error('Failed to regenerate itinerary:', error)
+      const isTimeout =
+        error.message?.includes('超时') || error.message?.includes('timeout')
+      const is500 = error.message?.includes('500')
+
+      if (isTimeout || is500) {
+        setErrorMessage(
+          isLongItinerary
+            ? '行程较长，AI处理需要更多时间。请稍等后重试，系统会自动优化处理。'
+            : '服务器繁忙，请稍后重试。'
+        )
+      } else {
+        setErrorMessage(error.message || '重新规划失败，请检查网络后重试')
+      }
+    } finally {
+      setRegenerating(false)
+    }
+  }
+
+  const handleAddItem = useCallback(
+    (item: ItineraryItem) => {
+      if (addPanelDay) {
+        addItemToDay(addPanelDay, item)
+      }
+    },
+    [addPanelDay, addItemToDay]
+  )
+
+  const handleRemoveItem = (day: number, index: number) => {
+    removeItemFromDay(day, index)
+  }
+
+  const currentDayPlan = currentItinerary?.itinerary.find(
+    (d) => d.day === selectedDay
+  )
+
+  // 获取当前选中的活动索引
+  const selectedItemIndex = useMemo(() => {
+    if (!hoveredItem || !currentDayPlan?.items) return null
+    return currentDayPlan.items.findIndex(
+      (item) => item.activity === hoveredItem.activity
+    )
+  }, [hoveredItem, currentDayPlan])
+
+  return (
+    <div className="min-h-screen bg-gradient-to-br from-blue-50 via-white to-purple-50">
+      <div className="max-w-7xl mx-auto px-4 py-8">
+        {/* 页面标题 */}
+        <div className="text-center mb-8">
+          <h1 className="text-4xl font-bold bg-gradient-to-r from-blue-600 to-purple-600 bg-clip-text text-transparent">
+            AI 智能行程规划
+          </h1>
+          <p className="mt-2 text-gray-600">
+            输入目的地，让 AI 为您规划完美旅程
+          </p>
+        </div>
+
+        {/* 输入表单 */}
+        <form
+          onSubmit={handleSubmit}
+          className="bg-white rounded-2xl shadow-xl p-6 mb-8"
+        >
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+            {/* 目的地输入 */}
+            <div className="lg:col-span-2">
+              <label className="block text-sm font-medium text-gray-700 mb-2">
+                <MapPin className="w-4 h-4 inline mr-1" />
+                目的地（多个城市用逗号或换行分隔）
+              </label>
+              <textarea
+                value={formData.destination}
+                onChange={(e) =>
+                  setFormData({ ...formData, destination: e.target.value })
+                }
+                placeholder="例如：北京、上海、杭州&#10;或每行一个城市"
+                className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-blue-500 focus:ring-2 focus:ring-blue-200 transition-all resize-none"
+                rows={3}
+              />
+            </div>
+
+            {/* 天数选择 */}
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-2">
+                <Calendar className="w-4 h-4 inline mr-1" />
+                出行天数
+              </label>
+              <select
+                value={formData.days}
+                onChange={(e) =>
+                  setFormData({ ...formData, days: parseInt(e.target.value) })
+                }
+                className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-blue-500 focus:ring-2 focus:ring-blue-200 transition-all"
+              >
+                {[1, 2, 3, 4, 5, 6, 7, 10, 14, 21, 30].map((d) => (
+                  <option key={d} value={d}>
+                    {d} 天
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {/* 预算选择 */}
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-2">
+                <DollarSign className="w-4 h-4 inline mr-1" />
+                预算范围
+              </label>
+              <select
+                value={formData.budget}
+                onChange={(e) =>
+                  setFormData({ ...formData, budget: e.target.value })
+                }
+                className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-blue-500 focus:ring-2 focus:ring-blue-200 transition-all"
+              >
+                <option value="经济实惠(500-1000元/天)">
+                  经济实惠 (500-1000元/天)
+                </option>
+                <option value="舒适出行(1000-2000元/天)">
+                  舒适出行 (1000-2000元/天)
+                </option>
+                <option value="品质享受(2000-5000元/天)">
+                  品质享受 (2000-5000元/天)
+                </option>
+                <option value="奢华体验(5000元以上/天)">
+                  奢华体验 (5000元以上/天)
+                </option>
+              </select>
+            </div>
+          </div>
+
+          {/* 偏好选择 */}
+          <div className="mt-6">
+            <label className="block text-sm font-medium text-gray-700 mb-3">
+              旅行偏好（可多选）
+            </label>
+            <div className="flex flex-wrap gap-3">
+              {preferenceOptions.map((pref) => (
+                <button
+                  key={pref.id}
+                  type="button"
+                  onClick={() => togglePreference(pref.id)}
+                  className={`px-4 py-2 rounded-full text-sm font-medium transition-all ${
+                    formData.preferences.includes(pref.id)
+                      ? 'bg-blue-500 text-white shadow-lg shadow-blue-200'
+                      : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+                  }`}
+                >
+                  <span className="mr-1">{pref.icon}</span>
+                  {pref.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* 提交按钮 */}
+          <div className="mt-6 flex justify-center">
+            <button
+              type="submit"
+              disabled={loading || !formData.destination.trim()}
+              className="px-8 py-3 bg-gradient-to-r from-blue-500 to-purple-500 text-white rounded-xl font-medium 
+                       hover:from-blue-600 hover:to-purple-600 transition-all transform hover:scale-105 
+                       disabled:opacity-50 disabled:cursor-not-allowed disabled:transform-none
+                       shadow-lg shadow-blue-200"
+            >
+              {loading ? (
+                <span className="flex items-center">
+                  <svg
+                    className="animate-spin -ml-1 mr-3 h-5 w-5 text-white"
+                    xmlns="http://www.w3.org/2000/svg"
+                    fill="none"
+                    viewBox="0 0 24 24"
+                  >
+                    <circle
+                      className="opacity-25"
+                      cx="12"
+                      cy="12"
+                      r="10"
+                      stroke="currentColor"
+                      strokeWidth="4"
+                    ></circle>
+                    <path
+                      className="opacity-75"
+                      fill="currentColor"
+                      d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
+                    ></path>
+                  </svg>
+                  AI 正在规划中...
+                </span>
+              ) : (
+                '开始规划行程'
+              )}
+            </button>
+          </div>
+        </form>
+
+        {/* 流式内容预览 */}
+        {streamingContent && (
+          <div className="bg-white rounded-2xl shadow-xl p-6 mb-8">
+            <h3 className="text-lg font-semibold mb-4 flex items-center">
+              <RefreshCw className="w-5 h-5 mr-2 animate-spin text-blue-500" />
+              AI 正在生成行程...
+            </h3>
+            <pre className="whitespace-pre-wrap text-sm text-gray-600 max-h-96 overflow-y-auto">
+              {streamingContent}
+            </pre>
+          </div>
+        )}
+
+        {/* 行程展示 */}
+        {currentItinerary && !loading && (
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            {/* 左侧：天数选择和行程详情 */}
+            <div className="lg:col-span-2 space-y-6">
+              {/* 行程头部信息 */}
+              <div className="bg-white rounded-2xl shadow-xl p-6">
+                <div className="flex items-center justify-between mb-4">
+                  <div>
+                    <h2 className="text-2xl font-bold text-gray-800">
+                      {currentItinerary.destination}
+                    </h2>
+                    <p className="text-gray-500">
+                      {currentItinerary.days}天行程 · 预算{' '}
+                      {currentItinerary.totalBudget}
+                    </p>
+                  </div>
+
+                  {/* 重新生成按钮 */}
+                  {hasManualChanges && (
+                    <button
+                      onClick={handleRegenerate}
+                      disabled={regenerating}
+                      className="flex items-center px-4 py-2 bg-gradient-to-r from-orange-400 to-pink-500 
+                               text-white rounded-xl font-medium hover:from-orange-500 hover:to-pink-600 
+                               transition-all disabled:opacity-50"
+                    >
+                      {regenerating ? (
+                        <>
+                          <RefreshCw className="w-4 h-4 mr-2 animate-spin" />
+                          重新规划中...
+                        </>
+                      ) : (
+                        <>
+                          <RefreshCw className="w-4 h-4 mr-2" />
+                          重新生成规划
+                        </>
+                      )}
+                    </button>
+                  )}
+                </div>
+
+                {/* 错误提示 */}
+                {errorMessage && (
+                  <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded-lg text-red-600 text-sm">
+                    {errorMessage}
+                  </div>
+                )}
+
+                {/* 天数切换 */}
+                <div className="flex items-center space-x-2 overflow-x-auto pb-2">
+                  <button
+                    onClick={() => setSelectedDay(Math.max(1, selectedDay - 1))}
+                    disabled={selectedDay === 1}
+                    className="p-2 rounded-lg hover:bg-gray-100 disabled:opacity-30"
+                  >
+                    <ChevronLeft className="w-5 h-5" />
+                  </button>
+
+                  {currentItinerary.itinerary.map((day) => {
+                    const isCrossCity =
+                      day.theme?.includes('跨城') || day.theme?.includes('跃迁')
+                    return (
+                      <button
+                        key={day.day}
+                        onClick={() => setSelectedDay(day.day)}
+                        className={`px-4 py-2 rounded-xl font-medium transition-all whitespace-nowrap ${
+                          selectedDay === day.day
+                            ? isCrossCity
+                              ? 'bg-gradient-to-r from-orange-400 to-orange-500 text-white shadow-lg'
+                              : 'bg-blue-500 text-white shadow-lg'
+                            : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+                        }`}
+                      >
+                        Day {day.day}{' '}
+                        {day.theme
+                          ? ` ${day.theme.slice(0, 8)}${day.theme.length > 8 ? '...' : ''}`
+                          : ''}
+                      </button>
+                    )
+                  })}
+
+                  <button
+                    onClick={() =>
+                      setSelectedDay(
+                        Math.min(
+                          currentItinerary.itinerary.length,
+                          selectedDay + 1
+                        )
+                      )
+                    }
+                    disabled={selectedDay === currentItinerary.itinerary.length}
+                    className="p-2 rounded-lg hover:bg-gray-100 disabled:opacity-30"
+                  >
+                    <ChevronRight className="w-5 h-5" />
+                  </button>
+                </div>
+              </div>
+
+              {/* 当天行程详情 */}
+              {currentDayPlan && (
+                <div className="bg-white rounded-2xl shadow-xl p-6">
+                  <div className="flex items-center justify-between mb-6">
+                    <div>
+                      <h3 className="text-xl font-bold text-gray-800">
+                        {currentDayPlan.date || `第${currentDayPlan.day}天`}
+                      </h3>
+                      {currentDayPlan.theme && (
+                        <p className="text-blue-500">{currentDayPlan.theme}</p>
+                      )}
+                    </div>
+
+                    {/* 添加活动按钮 */}
+                    <button
+                      onClick={() => setAddPanelDay(currentDayPlan.day)}
+                      className="flex items-center px-3 py-2 bg-green-500 text-white rounded-lg 
+                               hover:bg-green-600 transition-all text-sm"
+                    >
+                      <Plus className="w-4 h-4 mr-1" />
+                      添加地点
+                    </button>
+                  </div>
+
+                  {/* 活动时间线 */}
+                  <div className="space-y-4">
+                    {currentDayPlan.items?.map((item, index) => (
+                      <div
+                        key={index}
+                        className={`relative pl-8 pb-4 border-l-2 last:border-l-0 last:pb-0 group
+                                  ${item.isManuallyAdded ? 'border-green-300' : 'border-blue-200'}
+                                  ${isCrossCityActivity(item) ? 'bg-yellow-50 rounded-lg p-2 -ml-2' : ''}`}
+                        onMouseEnter={() => setHoveredItem(item)}
+                        onMouseLeave={() => setHoveredItem(null)}
+                      >
+                        {/* 时间节点 */}
+                        <div
+                          className={`absolute left-0 top-0 w-4 h-4 rounded-full -translate-x-1/2 
+                                    flex items-center justify-center text-xs font-bold
+                                    ${item.isManuallyAdded ? 'bg-green-500 text-white' : 'bg-blue-500 text-white'}`}
+                        >
+                          {index + 1}
+                        </div>
+
+                        {/* 活动卡片 */}
+                        <div
+                          className={`bg-gray-50 rounded-xl p-4 hover:shadow-md transition-all
+                                    ${item.isManuallyAdded ? 'ring-2 ring-green-200' : ''}
+                                    ${isCrossCityActivity(item) ? 'ring-2 ring-yellow-300' : ''}`}
+                        >
+                          <div className="flex items-start justify-between">
+                            <div className="flex-1">
+                              <div className="flex items-center space-x-2 mb-1">
+                                {getActivityIcon(
+                                  item.activity,
+                                  item.description
+                                )}
+                                <span className="text-sm text-gray-500">
+                                  {item.time}
+                                </span>
+                                {item.isManuallyAdded && (
+                                  <span className="px-2 py-0.5 bg-green-100 text-green-600 text-xs rounded-full">
+                                    手动添加
+                                  </span>
+                                )}
+                                {isCrossCityActivity(item) && (
+                                  <span className="flex items-center px-2 py-0.5 bg-yellow-100 text-yellow-700 text-xs rounded-full">
+                                    <AlertTriangle className="w-3 h-3 mr-1" />
+                                    跨城市
+                                  </span>
+                                )}
+                              </div>
+                              <h4 className="font-semibold text-gray-800">
+                                {item.activity}
+                              </h4>
+                              {item.location && (
+                                <p className="text-sm text-gray-500 flex items-center mt-1">
+                                  <MapPin className="w-3 h-3 mr-1" />
+                                  {item.location}
+                                </p>
+                              )}
+                              {item.description && (
+                                <p className="text-sm text-gray-600 mt-2">
+                                  {item.description}
+                                </p>
+                              )}
+                              {item.tips && (
+                                <p className="text-sm text-blue-500 mt-1">
+                                  💡 {item.tips}
+                                </p>
+                              )}
+                            </div>
+
+                            <div className="flex items-center space-x-2 ml-4">
+                              {/* 费用 */}
+                              <div className="text-right">
+                                <p className="text-sm font-medium text-gray-800">
+                                  {formatCost(item.cost)}
+                                </p>
+                                {item.rating && (
+                                  <div className="flex items-center text-yellow-500 text-sm">
+                                    <Star className="w-3 h-3 mr-1 fill-current" />
+                                    {item.rating}
+                                  </div>
+                                )}
+                              </div>
+
+                              {/* 删除按钮 */}
+                              {item.isManuallyAdded && (
+                                <button
+                                  onClick={() =>
+                                    handleRemoveItem(currentDayPlan.day, index)
+                                  }
+                                  className="p-1.5 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded-lg 
+                                           opacity-0 group-hover:opacity-100 transition-all"
+                                >
+                                  <Trash2 className="w-4 h-4" />
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* 当天酒店 */}
+                  {currentDayPlan.hotel && (
+                    <div className="mt-6">
+                      <h4 className="text-gray-600 mb-3 flex items-center">
+                        🏨 看看今晚住在哪儿
+                      </h4>
+                      <div className="bg-white border border-gray-200 rounded-xl p-4 flex items-start space-x-4 hover:shadow-md transition-shadow">
+                        <div className="w-12 h-12 bg-orange-100 rounded-lg flex items-center justify-center flex-shrink-0">
+                          <span className="text-2xl">🏨</span>
+                        </div>
+                        <div className="flex-1">
+                          <div className="flex items-center space-x-2">
+                            <p className="font-semibold text-gray-800">
+                              {currentDayPlan.hotel.name}
+                            </p>
+                            <div className="flex items-center text-orange-500 text-sm">
+                              <Star className="w-3 h-3 fill-current mr-0.5" />
+                              {currentDayPlan.hotel.rating}
+                            </div>
+                          </div>
+                          {currentDayPlan.hotel.address && (
+                            <p className="text-sm text-gray-500 mt-1 flex items-center">
+                              <MapPin className="w-3 h-3 mr-1" />
+                              {currentDayPlan.hotel.address}
+                            </p>
+                          )}
+                          {currentDayPlan.hotel.price && (
+                            <p className="text-sm text-orange-600 font-medium mt-1">
+                              {currentDayPlan.hotel.price}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* 费用预估 */}
+              {currentItinerary.estimatedCost && (
+                <div className="bg-white rounded-2xl shadow-xl p-6">
+                  <h3 className="text-lg font-bold text-gray-800 mb-4 flex items-center">
+                    <Wallet className="w-5 h-5 mr-2 text-green-500" />
+                    费用预估
+                  </h3>
+                  <div className="grid grid-cols-2 gap-3">
+                    {[
+                      {
+                        label: '交通',
+                        value: currentItinerary.estimatedCost.transportation,
+                        icon: '🚗'
+                      },
+                      {
+                        label: '住宿',
+                        value: currentItinerary.estimatedCost.accommodation,
+                        icon: '🏨'
+                      },
+                      {
+                        label: '餐饮',
+                        value: currentItinerary.estimatedCost.food,
+                        icon: '🍜'
+                      },
+                      {
+                        label: '门票',
+                        value: currentItinerary.estimatedCost.tickets,
+                        icon: '🎫'
+                      }
+                    ].map((item) => (
+                      <div
+                        key={item.label}
+                        className="bg-gray-50 rounded-xl p-3"
+                      >
+                        <p className="text-xs text-gray-500 mb-1">
+                          {item.icon} {item.label}
+                        </p>
+                        <p className="font-semibold text-gray-800">
+                          {item.value}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="mt-3 p-3 bg-blue-50 rounded-xl flex items-center justify-between">
+                    <span className="text-blue-700 font-medium">总计预估</span>
+                    <span className="text-blue-700 font-bold text-lg">
+                      {currentItinerary.estimatedCost.total}
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              {/* 整体建议 */}
+              {currentItinerary.tips && currentItinerary.tips.length > 0 && (
+                <div className="bg-white rounded-2xl shadow-xl p-6">
+                  <h3 className="text-lg font-bold text-gray-800 mb-4">
+                    💡 旅行小贴士
+                  </h3>
+                  <ul className="space-y-2">
+                    {currentItinerary.tips.map((tip, index) => (
+                      <li
+                        key={index}
+                        className="flex items-start text-gray-600"
+                      >
+                        <span className="mr-2 text-blue-500">•</span>
+                        {tip}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+
+            {/* 右侧：地图 */}
+            <div className="lg:col-span-1">
+              <div className="bg-white rounded-2xl shadow-xl p-4 sticky top-4">
+                <h3 className="text-lg font-bold text-gray-800 mb-4">
+                  📍 行程地图
+                </h3>
+                <div className="h-96 rounded-xl overflow-hidden">
+                  {currentDayPlan?.items?.length ? (
+                    <MapView
+                      items={currentDayPlan.items}
+                      hotel={currentDayPlan.hotel}
+                      selectedIndex={selectedItemIndex}
+                      onMarkerClick={(index) =>
+                        setHoveredItem(currentDayPlan.items[index])
+                      }
+                    />
+                  ) : (
+                    <div className="h-full bg-gray-100 flex items-center justify-center text-gray-500">
+                      暂无地点坐标
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* 添加活动面板 */}
+        {addPanelDay && currentItinerary && (
+          <AddActivityPanel
+            day={addPanelDay}
+            destination={currentItinerary.destination}
+            onAdd={handleAddItem}
+            onClose={() => setAddPanelDay(null)}
+          />
+        )}
+      </div>
+    </div>
+  )
+}
+
+export default ItineraryPage
